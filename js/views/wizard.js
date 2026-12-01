@@ -1,7 +1,7 @@
 import { loadDraft, saveDraft, clearDraft, saveTournament, uid } from '../storage.js';
 import { currentLanguage, tr } from '../i18n.js';
 import { h, icon, iconButton, titleBar, confirmDialog, navigate, radioGroup } from '../ui.js';
-import { generateClassicSchedule, generateTeamSchedule } from '../schedule.js';
+import { generateClassicSchedule, generateTeamSchedule, maxRounds } from '../schedule.js';
 
 export const MAX_PLAYERS = 32;
 
@@ -21,6 +21,8 @@ function newDraft() {
     title: tr('wizard.defaultTitle', { date: new Date().toLocaleDateString(currentLanguage()) }),
     rankMode: 'points',
     tieBreak: 'diff',
+    // null means "all rounds" (the complete schedule); otherwise the text of the rounds field.
+    roundLimit: null,
   };
 }
 
@@ -427,8 +429,31 @@ export function renderWizard(root) {
 
   // ---------- Step 4: Settings ----------
 
+  function maxRoundCount() {
+    return maxRounds(draft.format, draft.players.length);
+  }
+
+  function roundCount() {
+    return draft.roundLimit == null ? maxRoundCount() : parseIntStrict(draft.roundLimit);
+  }
+
+  function roundErrors() {
+    const max = maxRoundCount();
+    const v = roundCount();
+    return Number.isInteger(v) && v >= 1 && v <= max ? [] : [tr('wizard.roundsInvalid', { max })];
+  }
+
   function renderSettings() {
     const error = h('p', { class: 'field-error' });
+    const roundsError = h('p', { class: 'field-error' });
+    const maxRoundsValue = maxRoundCount();
+
+    // Older drafts without a limit, and a limit at or above the maximum (players were removed
+    // after going back), fall back to all rounds.
+    if (draft.roundLimit === undefined || parseIntStrict(draft.roundLimit) >= maxRoundsValue) {
+      draft.roundLimit = null;
+      persist();
+    }
 
     const rankGroup = (name, legend, modes, key) =>
       radioGroup({
@@ -440,9 +465,11 @@ export function renderWizard(root) {
       });
 
     const updateState = () => {
-      const valid = draft.title.trim().length > 0;
-      error.textContent = valid ? '' : tr('wizard.titleRequired');
-      nav.next.disabled = !valid;
+      const titleValid = draft.title.trim().length > 0;
+      error.textContent = titleValid ? '' : tr('wizard.titleRequired');
+      const errors = roundErrors();
+      roundsError.textContent = errors.join(' ');
+      nav.next.disabled = !titleValid || errors.length > 0;
     };
 
     const nav = navButtons({
@@ -465,6 +492,27 @@ export function renderWizard(root) {
         }),
       ),
       error,
+      h('label', { class: 'field field-spaced' },
+        h('span', { class: 'field-label' }, tr('wizard.roundsLabel')),
+        h('input', {
+          type: 'number',
+          class: 'input',
+          name: 'round-count',
+          inputmode: 'numeric',
+          min: '1',
+          max: String(maxRoundsValue),
+          step: '1',
+          value: draft.roundLimit ?? String(maxRoundsValue),
+          onInput: (e) => {
+            // Store the maximum as "all rounds" so a later change of the player count still defaults to all rounds.
+            draft.roundLimit = parseIntStrict(e.target.value) === maxRoundsValue ? null : e.target.value;
+            persist();
+            updateState();
+          },
+        }),
+      ),
+      h('p', { class: 'field-hint' }, tr('wizard.roundsHint', { max: maxRoundsValue })),
+      roundsError,
       rankGroup('rank-mode', tr('wizard.rankMode'), RANK_MODES, 'rankMode'),
       rankGroup('tie-break', tr('wizard.tieBreak'), TIE_BREAKS, 'tieBreak'),
       nav.bar,
@@ -473,7 +521,8 @@ export function renderWizard(root) {
   }
 
   function create() {
-    if (!draft.title.trim() || !playersValid() || !teamsValid() || pointsErrors().length) return;
+    if (!draft.title.trim() || !playersValid() || !teamsValid() || pointsErrors().length || roundErrors().length) return;
+    const count = roundCount();
 
     const p = draft.points;
     const points = p.mode === 'perRound'
@@ -487,7 +536,7 @@ export function renderWizard(root) {
     if (draft.format === 'team') {
       teams = draft.teams.map((t) => ({ id: t.id, name: t.name.trim(), playerIds: t.playerIds.slice() }));
       const teamById = new Map(teams.map((t) => [t.id, t]));
-      rounds = generateTeamSchedule(teams.map((t) => t.id)).map((round) =>
+      rounds = generateTeamSchedule(teams.map((t) => t.id), count).map((round) =>
         round.map((m) => ({
           id: uid(),
           team1Id: m.team1Id,
@@ -499,7 +548,7 @@ export function renderWizard(root) {
         })),
       );
     } else {
-      rounds = generateClassicSchedule(players.map((pl) => pl.id)).map((round) =>
+      rounds = generateClassicSchedule(players.map((pl) => pl.id), count).map((round) =>
         round.map((m) => ({ id: uid(), side1: m.side1, side2: m.side2, score1: null, score2: null })),
       );
     }

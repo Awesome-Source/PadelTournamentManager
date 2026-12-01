@@ -100,6 +100,9 @@ const TRANSLATIONS = {
     'wizard.titlePlaceholder': 'Tournament title',
     'wizard.rankMode': 'Rank mode',
     'wizard.tieBreak': 'Tie break',
+    'wizard.roundsLabel': 'Number of rounds',
+    'wizard.roundsHint': '(Up to {max} rounds. With {max} everyone partners everyone once.)',
+    'wizard.roundsInvalid': 'Number of rounds must be a whole number between 1 and {max}.',
 
     'details.fallbackTitle': 'Tournament',
     'details.notFound': 'Tournament not found',
@@ -242,6 +245,9 @@ const TRANSLATIONS = {
     'wizard.titlePlaceholder': 'Turniertitel',
     'wizard.rankMode': 'Rangfolge nach',
     'wizard.tieBreak': 'Tie-Break',
+    'wizard.roundsLabel': 'Anzahl Runden',
+    'wizard.roundsHint': '(Bis zu {max} Runden. Bei {max} spielt jeder einmal mit jedem.)',
+    'wizard.roundsInvalid': 'Die Anzahl Runden muss eine ganze Zahl zwischen 1 und {max} sein.',
 
     'details.fallbackTitle': 'Turnier',
     'details.notFound': 'Turnier nicht gefunden',

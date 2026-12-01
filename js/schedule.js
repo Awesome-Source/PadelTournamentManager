@@ -1,6 +1,13 @@
 export const TIME_BUDGET_MS = 3000;
 const ITERATIONS_PER_RESTART = 20000;
-const TARGET_OPPONENT_COUNT = 2;
+
+/**
+ * Number of rounds of a complete schedule: in Classic everyone partners everyone once
+ * (players - 1 rounds), in Team every team plays every other team once (teams - 1 rounds).
+ */
+export function maxRounds(format, playerCount) {
+  return format === 'team' ? playerCount / 2 - 1 : playerCount - 1;
+}
 
 function shuffle(items) {
   const copy = items.slice();
@@ -103,21 +110,23 @@ function starterRounds(items) {
 }
 
 /**
- * Team Americano: every team plays every other team exactly once.
- * Returns rounds of matches: [{ team1Id, team2Id }].
+ * Team Americano: every team plays every other team at most once. With the default
+ * roundCount (teams - 1) every team plays every other team exactly once.
+ * Returns roundCount rounds of matches: [{ team1Id, team2Id }].
  */
-export function generateTeamSchedule(teamIds) {
-  return shuffle(circleRounds(shuffle(teamIds))).map((pairs) =>
+export function generateTeamSchedule(teamIds, roundCount = teamIds.length - 1) {
+  return shuffle(circleRounds(shuffle(teamIds))).slice(0, roundCount).map((pairs) =>
     shuffle(pairs).map(([a, b]) => (Math.random() < 0.5 ? { team1Id: a, team2Id: b } : { team1Id: b, team2Id: a })),
   );
 }
 
 /**
- * Classic Americano: every player partners every other player exactly once and
- * opponents are spread as evenly as possible (ideally everyone faces everyone twice).
- * Returns rounds of matches: [{ side1: [a, b], side2: [c, d] }].
+ * Classic Americano: every player partners every other player at most once and
+ * opponents are spread as evenly as possible. With the default roundCount (players - 1)
+ * everyone partners everyone exactly once and ideally faces everyone twice.
+ * Returns roundCount rounds of matches: [{ side1: [a, b], side2: [c, d] }].
  */
-export function generateClassicSchedule(playerIds) {
+export function generateClassicSchedule(playerIds, roundCount = playerIds.length - 1) {
   const n = playerIds.length;
   const indices = playerIds.map((_, i) => i);
   const deadline = performance.now() + TIME_BUDGET_MS;
@@ -125,7 +134,9 @@ export function generateClassicSchedule(playerIds) {
   let best = null;
   let bestCost = Infinity;
   do {
-    const rounds = starterRounds(shuffle(indices)).map(shuffle);
+    // A subset of the rounds of a complete schedule keeps every partner pair unique;
+    // the opponents are then optimized for exactly the rounds that will be played.
+    const rounds = shuffle(starterRounds(shuffle(indices))).slice(0, roundCount).map(shuffle);
     const cost = optimizeOpponents(rounds, n, deadline);
     if (cost < bestCost) {
       bestCost = cost;
@@ -148,8 +159,10 @@ export function generateClassicSchedule(playerIds) {
 /**
  * Each round is a list of partner pairs; pairs at positions 2k and 2k+1 form match k.
  * Swaps pairs between matches of the same round (simulated annealing) to minimise
- * the sum of squared deviations of opponent counts from the target. Mutates `rounds`
- * into the best arrangement found and returns its cost.
+ * the sum of squared opponent counts, i.e. to spread opponents as evenly as possible.
+ * The cost is measured relative to the ideal spread (all counts differ by at most one),
+ * so a cost of 0 means the arrangement is optimal. Mutates `rounds` into the best
+ * arrangement found and returns its cost.
  */
 function optimizeOpponents(rounds, n, deadline) {
   const pairsPerRound = rounds[0].length;
@@ -167,7 +180,7 @@ function optimizeOpponents(rounds, n, deadline) {
   const deltaFor = (p, q, d) => {
     let delta = 0;
     for (const a of p) {
-      for (const b of q) delta += 2 * d * (counts[a][b] - TARGET_OPPONENT_COUNT) + 1;
+      for (const b of q) delta += 2 * d * counts[a][b] + 1;
     }
     return delta;
   };
@@ -175,9 +188,16 @@ function optimizeOpponents(rounds, n, deadline) {
   for (const round of rounds) {
     for (let k = 0; k < round.length; k += 2) addMatch(round[k], round[k + 1], 1);
   }
-  let cost = 0;
+
+  // Ideal spread: the n * rounds opponent pairings distributed over all player pairs
+  // so that every count is q or q + 1.
+  const pairCount = (n * (n - 1)) / 2;
+  const total = n * rounds.length;
+  const q = Math.floor(total / pairCount);
+  const r = total - q * pairCount;
+  let cost = -(r * (q + 1) ** 2 + (pairCount - r) * q ** 2);
   for (let a = 0; a < n; a++) {
-    for (let b = a + 1; b < n; b++) cost += (counts[a][b] - TARGET_OPPONENT_COUNT) ** 2;
+    for (let b = a + 1; b < n; b++) cost += counts[a][b] ** 2;
   }
 
   // With a single match per round there is nothing to rearrange.

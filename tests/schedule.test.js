@@ -1,6 +1,6 @@
 // Logic tests: js/schedule.js
 import { describe, test, assert, assertEqual, sorted } from './utils.js';
-import { generateClassicSchedule, generateTeamSchedule, TIME_BUDGET_MS } from '../js/schedule.js';
+import { generateClassicSchedule, generateTeamSchedule, maxRounds, TIME_BUDGET_MS } from '../js/schedule.js';
 
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const playerIds = (n) => Array.from({ length: n }, (_, i) => `p${i + 1}`);
@@ -150,4 +150,55 @@ describe('schedule.js: Classic Americano', () => {
     const second = JSON.stringify(generateClassicSchedule(ids));
     assert(first !== second, 'both schedules are identical');
   });
+});
+
+/** Checks a schedule limited to fewer rounds: count, everyone plays each round, no repeated pairings. */
+function checkLimitedSchedule(rounds, ids, roundCount, pairsOfMatch) {
+  assertEqual(rounds.length, roundCount, 'number of rounds');
+  const seen = new Map();
+  for (const round of rounds) {
+    assertEqual(sorted(round.flatMap((m) => pairsOfMatch(m).flat())), sorted(ids), 'everyone plays once per round');
+    for (const [a, b] of round.flatMap(pairsOfMatch)) {
+      const key = pairKey(a, b);
+      seen.set(key, (seen.get(key) || 0) + 1);
+    }
+  }
+  for (const [key, count] of seen) assertEqual(count, 1, `${key} occurs only once`);
+}
+
+describe('schedule.js: limited number of rounds', () => {
+  test('maxRounds gives the size of the complete schedule', () => {
+    assertEqual(maxRounds('classic', 12), 11);
+    assertEqual(maxRounds('classic', 4), 3);
+    assertEqual(maxRounds('team', 12), 5);
+    assertEqual(maxRounds('team', 8), 3);
+  });
+
+  for (const [n, roundCount] of [[12, 8], [8, 1], [16, 5]]) {
+    test(`${n} players, ${roundCount} rounds: partners are unique and everyone plays every round`, () => {
+      const ids = playerIds(n);
+      const rounds = generateClassicSchedule(ids, roundCount);
+      checkLimitedSchedule(rounds, ids, roundCount, (m) => [m.side1, m.side2]);
+      for (const round of rounds) assertEqual(round.length, n / 4, 'matches per round');
+    });
+  }
+
+  test('12 players, 8 rounds: opponents are spread evenly (every pair meets 0 to 3 times)', () => {
+    const ids = playerIds(12);
+    const opponents = new Map();
+    for (const m of generateClassicSchedule(ids, 8).flat()) {
+      for (const a of m.side1) {
+        for (const b of m.side2) opponents.set(pairKey(a, b), (opponents.get(pairKey(a, b)) || 0) + 1);
+      }
+    }
+    for (const count of opponents.values()) assert(count <= 3, `a pair meets ${count} times`);
+  });
+
+  for (const [n, roundCount] of [[8, 4], [16, 7], [4, 1]]) {
+    test(`${n} teams, ${roundCount} rounds: every pairing at most once and every team plays every round`, () => {
+      const ids = Array.from({ length: n }, (_, i) => `t${i + 1}`);
+      const rounds = generateTeamSchedule(ids, roundCount);
+      checkLimitedSchedule(rounds, ids, roundCount, (m) => [[m.team1Id, m.team2Id]]);
+    });
+  }
 });

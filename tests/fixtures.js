@@ -82,11 +82,11 @@ export const FINISHED_TEAM_SCORES = [[20, 12], [16, 16], [20, 12], [16, 16], [20
 export function wizardDraft({
   step, format = 'classic', names = CLASSIC_NAMES, teams = [],
   points = { mode: 'perRound', perRound: '32', win: '3', tie: '1', loss: '0' },
-  title = 'Club Night', rankMode = 'points', tieBreak = 'diff',
+  title = 'Club Night', rankMode = 'points', tieBreak = 'diff', roundLimit = null,
 } = {}) {
   return {
     step, format, players: names.map((name, i) => ({ id: `p${i + 1}`, name })), teams,
-    points, title, rankMode, tieBreak,
+    points, title, rankMode, tieBreak, roundLimit,
   };
 }
 

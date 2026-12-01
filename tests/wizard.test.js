@@ -436,6 +436,63 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     assertEqual(loadDraft(), null);
   });
 
+  test('the number of rounds defaults to the complete schedule', () => {
+    saveDraft(wizardDraft({ step: 4, names: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] }));
+    renderWizard(app);
+    const input = $('input[name="round-count"]');
+    assertEqual(input.value, '7');
+    assertEqual(input.max, '7');
+    assertEqual(text($$('.field-error')[1]), '');
+    assert(!nextButton().disabled, 'Create enabled');
+  });
+
+  test('the maximum number of rounds of a Team tournament is teams - 1', () => {
+    saveDraft(wizardDraft({ step: 4, format: 'team', names: TEAM_PLAYER_NAMES, teams: assignedTeams() }));
+    renderWizard(app);
+    assertEqual($('input[name="round-count"]').value, '3');
+  });
+
+  test('an invalid number of rounds shows an error and disables Create', () => {
+    saveDraft(wizardDraft({ step: 4, names: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] }));
+    renderWizard(app);
+    const input = $('input[name="round-count"]');
+    for (const value of ['0', '8', '', '2.5']) {
+      typeInto(input, value);
+      assertEqual(text($$('.field-error')[1]), 'Number of rounds must be a whole number between 1 and 7.', `value "${value}"`);
+      assert(nextButton().disabled, `Create disabled for "${value}"`);
+    }
+    typeInto(input, '5');
+    assertEqual(text($$('.field-error')[1]), '');
+    assert(!nextButton().disabled, 'Create enabled');
+    assertEqual(loadDraft().roundLimit, '5');
+    typeInto(input, '7');
+    assertEqual(loadDraft().roundLimit, null, 'the maximum is stored as all rounds');
+  });
+
+  test('a stored limit above the maximum falls back to all rounds', () => {
+    saveDraft(wizardDraft({ step: 4, roundLimit: '9' }));
+    renderWizard(app);
+    assertEqual($('input[name="round-count"]').value, '3');
+    assertEqual(loadDraft().roundLimit, null);
+  });
+
+  test('creating a Classic tournament with a round limit generates that many rounds', () => {
+    saveDraft(wizardDraft({ step: 4, names: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], roundLimit: '5' }));
+    renderWizard(app);
+    click(nextButton());
+    const [t] = loadTournaments();
+    assertEqual(t.rounds.length, 5);
+    assert(t.rounds.every((r) => r.length === 2), '2 matches per round');
+  });
+
+  test('creating a Team tournament with a round limit generates that many rounds', () => {
+    saveDraft(wizardDraft({ step: 4, format: 'team', names: TEAM_PLAYER_NAMES, teams: assignedTeams(), roundLimit: '2' }));
+    renderWizard(app);
+    click(nextButton());
+    const [t] = loadTournaments();
+    assertEqual(t.rounds.length, 2);
+  });
+
   test('Create does nothing when the draft is invalid', () => {
     saveDraft(wizardDraft({ step: 4, names: ['A', 'B', 'C'] }));
     renderWizard(app);

@@ -6,7 +6,7 @@ A static web app for running padel **Americano** tournaments. It has no backend:
 
 - **Classic Americano.** Every player partners with every other player exactly once. Opponents are spread as evenly as possible.
 - **Team Americano.** Fixed teams of two. Every team plays every other team once.
-- **4-step wizard** for setting up a tournament: format, players and teams, points, settings. If you reload mid-setup, the wizard picks up where you left off.
+- **4-step wizard** for setting up a tournament: format, players and teams, points, settings. On the settings step you can limit the number of generated rounds (for example 8 instead of 11 rounds for 12 players). If you reload mid-setup, the wizard picks up where you left off.
 - **4 to 32 players** per tournament, in multiples of 4.
 - **Two point modes:**
   - "Points per round": the other score fills in automatically so the two always add up to the round total.
