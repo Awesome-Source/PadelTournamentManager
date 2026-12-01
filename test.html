@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b1626">
+  <title>Running tests…</title>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --text: #1b2330;
+      --muted: #637083;
+      --border: #dde2ea;
+      --pass: #16794a;
+      --fail: #c4302b;
+      --pass-bg: #e3f5ec;
+      --fail-bg: #fdeceb;
+      --code-bg: #f1f3f6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1722;
+        --surface: #172231;
+        --text: #e4e9f0;
+        --muted: #8e9bad;
+        --border: #263447;
+        --pass: #4cc38a;
+        --fail: #ff6b63;
+        --pass-bg: #12301f;
+        --fail-bg: #3a1716;
+        --code-bg: #0c131c;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .summary {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 20px;
+      padding: 14px 20px;
+      background: var(--surface);
+      border-bottom: 3px solid var(--border);
+    }
+    .summary.pass { border-bottom-color: var(--pass); }
+    .summary.fail { border-bottom-color: var(--fail); }
+    .summary h1 { margin: 0; font-size: 18px; }
+    .summary .counts { display: flex; gap: 14px; flex-wrap: wrap; }
+    .summary .counts span { font-variant-numeric: tabular-nums; }
+    .summary .passed { color: var(--pass); font-weight: 600; }
+    .summary .failed { color: var(--fail); font-weight: 600; }
+    .summary .muted { color: var(--muted); }
+    .summary .controls { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+    .summary a { color: inherit; }
+    #report { max-width: 980px; margin: 0 auto; padding: 16px 20px 48px; }
+    .suite {
+      margin: 0 0 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .suite-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+    }
+    .suite-head .muted { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+    .suite.has-fail .suite-head { background: var(--fail-bg); }
+    .test { display: flex; gap: 10px; padding: 6px 14px; border-top: 1px solid var(--border); }
+    .test:first-of-type { border-top: 0; }
+    .test .mark { flex: none; width: 1.2em; font-weight: 700; }
+    .test.pass .mark { color: var(--pass); }
+    .test.fail .mark { color: var(--fail); }
+    .test .body { min-width: 0; flex: 1; }
+    .test .time { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .test pre {
+      margin: 6px 0 2px;
+      padding: 8px 10px;
+      background: var(--code-bg);
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .test .error { color: var(--fail); }
+    .failures-only .test.pass,
+    .failures-only .suite:not(.has-fail) { display: none; }
+
+    /* Views under test render here, out of sight. */
+    #app {
+      position: absolute;
+      top: 0;
+      left: -10000px;
+      width: 420px;
+    }
+  </style>
+</head>
+<body>
+  <header class="summary" id="summary">
+    <h1>Padel Tournament Manager · Tests</h1>
+    <div class="counts">
+      <span class="muted" id="status">Running…</span>
+    </div>
+    <div class="controls">
+      <label><input type="checkbox" id="failures-only"> Show failures only</label>
+      <a href="">Run again</a>
+    </div>
+  </header>
+  <main id="report"></main>
+
+  <!-- Fixture: the app's views render into #app; the dialog mirrors index.html. -->
+  <div id="app"></div>
+
+  <dialog id="confirm-dialog" class="dialog">
+    <form method="dialog" class="dialog-body">
+      <h2 class="dialog-title"></h2>
+      <p class="dialog-message"></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-secondary dialog-cancel"></button>
+        <button value="ok" class="btn btn-danger dialog-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="tests/tests.js"></script>
+</body>
+</html>
