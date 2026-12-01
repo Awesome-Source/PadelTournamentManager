@@ -6,7 +6,7 @@ describe('i18n.js: translations', () => {
   test('tr fills placeholders', () => {
     assertEqual(tr('common.teamNumber', { number: 3 }), 'Team 3');
     assertEqual(tr('wizard.playerCountInvalid', { count: 5 }),
-      'The player count has to be divisible by 4 and at least 4. Currently: 5');
+      'The player count has to be a multiple of 4 between 4 and 32. Currently: 5');
   });
 
   test('tr keeps placeholders without a value', () => {

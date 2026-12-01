@@ -4,16 +4,19 @@ import { tr } from './i18n.js';
 const CSV_MIME = 'text/csv;charset=utf-8';
 // Lets Excel detect UTF-8, so names with non-ASCII characters stay intact.
 const BOM = String.fromCharCode(0xfeff);
+const SEPARATOR = ';';
 
 function csvCell(value) {
   if (typeof value !== 'string') return String(value);
   // Spreadsheets would run a name such as "=1+1" as a formula, so it is forced to text.
   const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  // Quote the separator, quotes and line breaks. Commas are quoted as well, because some
+  // spreadsheet apps split on commas regardless of the separator used.
+  return /[;",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 function toCsv(rows) {
-  return BOM + rows.map((row) => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+  return BOM + rows.map((row) => row.map(csvCell).join(SEPARATOR)).join('\r\n') + '\r\n';
 }
 
 export function leaderboardCsv(tournament) {

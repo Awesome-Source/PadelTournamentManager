@@ -3,6 +3,8 @@ import { currentLanguage, tr } from '../i18n.js';
 import { h, icon, iconButton, titleBar, confirmDialog, navigate, radioGroup } from '../ui.js';
 import { generateClassicSchedule, generateTeamSchedule } from '../schedule.js';
 
+export const MAX_PLAYERS = 32;
+
 const STEPS = ['wizard.stepFormat', 'wizard.stepPlayers', 'wizard.stepPoints', 'wizard.stepSettings'];
 
 const RANK_MODES = ['points', 'wins', 'diff'];
@@ -128,7 +130,7 @@ export function renderWizard(root) {
 
   function playersValid() {
     const n = draft.players.length;
-    return n >= 4 && n % 4 === 0;
+    return n >= 4 && n <= MAX_PLAYERS && n % 4 === 0;
   }
 
   function teamsValid() {
@@ -175,6 +177,10 @@ export function renderWizard(root) {
       }
       if (draft.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
         error.textContent = tr('wizard.nameDuplicate', { name });
+        return;
+      }
+      if (draft.players.length >= MAX_PLAYERS) {
+        error.textContent = tr('wizard.tooManyPlayers');
         return;
       }
       draft.players.push({ id: uid(), name });

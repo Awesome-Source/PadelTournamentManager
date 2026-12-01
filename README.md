@@ -7,6 +7,7 @@ A static web app for running padel **Americano** tournaments. It has no backend:
 - **Classic Americano.** Every player partners with every other player exactly once. Opponents are spread as evenly as possible.
 - **Team Americano.** Fixed teams of two. Every team plays every other team once.
 - **4-step wizard** for setting up a tournament: format, players and teams, points, settings. If you reload mid-setup, the wizard picks up where you left off.
+- **4 to 32 players** per tournament, in multiples of 4.
 - **Two point modes:**
   - "Points per round": the other score fills in automatically so the two always add up to the round total.
   - "Win / Tie / Loss points".
@@ -26,3 +27,9 @@ The app uses ES modules, so it has to be served over HTTP. It does not work when
 ```sh
 npx serve .
 ```
+
+## Tests
+
+The test suite runs in the browser. Serve the project as described above and open [test.html](test.html) (for example `http://localhost:3000/test.html`). All tests run on load. While they run, the header shows a progress bar, how many tests are done and the test currently running. Afterwards the page shows a pass/fail report with the total run time and an option to show failures only.
+
+The tests share the app's origin, so your saved tournaments are backed up before the run and restored afterwards. Generating the larger Classic Americano schedules uses the full time budget of three seconds each, so the suite takes a while to finish.

@@ -251,6 +251,18 @@ function withTimeout(promise, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Waits until the browser has painted, so progress updates become visible between
+ * synchronous tests. requestAnimationFrame does not fire in background tabs, so a
+ * timeout keeps the run going there.
+ */
+function nextPaint() {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 100);
+    requestAnimationFrame(() => setTimeout(() => { clearTimeout(timer); resolve(); }, 0));
+  });
+}
+
 /** Runs every registered test in order and renders the report. */
 export async function run() {
   document.getElementById('failures-only').addEventListener('change', (e) => {
@@ -258,14 +270,25 @@ export async function run() {
   });
 
   const status = document.getElementById('status');
+  const progress = document.getElementById('progress');
+  const progressBar = document.getElementById('progress-bar');
+  const currentTest = document.getElementById('current-test');
   const all = suites.flatMap((suite) => suite.tests.map((t) => ({ suite, test: t })));
   const results = [];
   const backup = backupStorage();
   const start = performance.now();
+  let failedSoFar = 0;
+
+  const updateStatus = () => {
+    const failedText = failedSoFar ? ` · ${failedSoFar} failed` : '';
+    status.textContent = `Running… ${results.length} / ${all.length} done${failedText}`;
+  };
 
   try {
-    for (const [i, { suite, test: t }] of all.entries()) {
-      status.textContent = `Running… ${i + 1} / ${all.length}`;
+    for (const { suite, test: t } of all) {
+      updateStatus();
+      currentTest.textContent = `${suite.name} › ${t.name}`;
+      await nextPaint();
       resetState();
       const testStart = performance.now();
       let ok = true;
@@ -281,8 +304,16 @@ export async function run() {
       results.push({ suite, test: t, ok, error, ms: performance.now() - testStart });
       if (ok) console.log(`✓ ${suite.name} › ${t.name}`);
       else console.error(`✗ ${suite.name} › ${t.name}\n`, error);
+      if (!ok) {
+        failedSoFar++;
+        progress.classList.add('has-fail');
+      }
+      const percent = Math.round((results.length / all.length) * 100);
+      progressBar.style.width = `${percent}%`;
+      progress.setAttribute('aria-valuenow', String(percent));
     }
   } finally {
+    currentTest.hidden = true;
     resetState();
     restoreStorage(backup);
   }

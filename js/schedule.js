@@ -1,4 +1,4 @@
-const TIME_BUDGET_MS = 300;
+export const TIME_BUDGET_MS = 3000;
 const ITERATIONS_PER_RESTART = 20000;
 const TARGET_OPPONENT_COUNT = 2;
 
@@ -31,6 +31,77 @@ function circleRounds(items) {
   return rounds;
 }
 
+const STARTER_ATTEMPTS = 20;
+const STARTER_STEPS_PER_ATTEMPT = 5000;
+
+/**
+ * Random starter of Z_m (m odd): pairs the elements 1..m-1 so that every difference
+ * ±1..±(m-1)/2 occurs exactly once. Returns the pairs as [a, b].
+ * The randomized backtracking search is restarted when it takes too many steps; if every
+ * attempt fails, the patterned starter {i, m-i} (the circle method) is returned.
+ */
+function randomStarter(m) {
+  for (let attempt = 0; attempt < STARTER_ATTEMPTS; attempt++) {
+    const pairs = searchStarter(m, STARTER_STEPS_PER_ATTEMPT);
+    if (pairs) return pairs;
+  }
+  const pairs = [];
+  for (let i = 1; i <= (m - 1) / 2; i++) pairs.push([i, m - i]);
+  return pairs;
+}
+
+/** One randomized backtracking attempt; returns null when the step limit is reached. */
+function searchStarter(m, maxSteps) {
+  const partner = new Array(m).fill(-1);
+  const usedDiff = new Array((m + 1) / 2).fill(false);
+  let steps = 0;
+  const solve = () => {
+    if (++steps > maxSteps) return false;
+    let x = 1;
+    while (x < m && partner[x] !== -1) x++;
+    if (x === m) return true;
+    const candidates = [];
+    for (let y = x + 1; y < m; y++) if (partner[y] === -1) candidates.push(y);
+    for (const y of shuffle(candidates)) {
+      const d = Math.min(y - x, m - (y - x));
+      if (usedDiff[d]) continue;
+      partner[x] = y;
+      partner[y] = x;
+      usedDiff[d] = true;
+      if (solve()) return true;
+      partner[x] = -1;
+      partner[y] = -1;
+      usedDiff[d] = false;
+      if (steps > maxSteps) return false;
+    }
+    return false;
+  };
+  if (!solve()) return null;
+  const pairs = [];
+  for (let x = 1; x < m; x++) if (partner[x] > x) pairs.push([x, partner[x]]);
+  return pairs;
+}
+
+/**
+ * 1-rotational round robin from a random starter: for an even number of items returns
+ * items.length - 1 rounds, each containing items.length / 2 pairs. Every pair of items
+ * occurs exactly once. Unlike the circle method (which always yields the same structure
+ * up to relabelling), different starters yield structurally different schedules, so the
+ * opponent optimizer gets genuinely different partner structures to work with.
+ */
+function starterRounds(items) {
+  const m = items.length - 1;
+  const fixed = items[m];
+  const starter = randomStarter(m);
+  const rounds = [];
+  for (let r = 0; r < m; r++) {
+    const pairs = [[fixed, items[r]]];
+    for (const [a, b] of starter) pairs.push([items[(a + r) % m], items[(b + r) % m]]);
+    rounds.push(pairs);
+  }
+  return rounds;
+}
+
 /**
  * Team Americano: every team plays every other team exactly once.
  * Returns rounds of matches: [{ team1Id, team2Id }].
@@ -54,7 +125,7 @@ export function generateClassicSchedule(playerIds) {
   let best = null;
   let bestCost = Infinity;
   do {
-    const rounds = circleRounds(shuffle(indices)).map(shuffle);
+    const rounds = starterRounds(shuffle(indices)).map(shuffle);
     const cost = optimizeOpponents(rounds, n, deadline);
     if (cost < bestCost) {
       bestCost = cost;

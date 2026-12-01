@@ -1,8 +1,15 @@
 // Logic tests: js/schedule.js
 import { describe, test, assert, assertEqual, sorted } from './utils.js';
-import { generateClassicSchedule, generateTeamSchedule } from '../js/schedule.js';
+import { generateClassicSchedule, generateTeamSchedule, TIME_BUDGET_MS } from '../js/schedule.js';
 
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+const playerIds = (n) => Array.from({ length: n }, (_, i) => `p${i + 1}`);
+
+// The tournament sizes the wizard allows go up to 32 players (16 teams).
+const CLASSIC_SIZES = [4, 8, 12, 16, 20, 24, 28, 32];
+const TEAM_SIZES = [2, 4, 6, 8, 10, 12, 14, 16];
+// Allowed overrun on top of the time budget (the last iteration batch, building the result).
+const TIME_MARGIN_MS = 500;
 
 function checkTeamSchedule(n) {
   const ids = Array.from({ length: n }, (_, i) => `t${i + 1}`);
@@ -25,10 +32,25 @@ function checkTeamSchedule(n) {
   }
 }
 
-/** Checks the structural guarantees of a Classic schedule and returns the opponent counts. */
-function checkClassicSchedule(n) {
-  const ids = Array.from({ length: n }, (_, i) => `p${i + 1}`);
+/**
+ * Classic schedules can use the full time budget, so each size is generated once and
+ * shared by the tests that only inspect the result.
+ */
+const classicCache = new Map();
+function cachedClassicSchedule(n) {
+  if (!classicCache.has(n)) classicCache.set(n, timedClassicSchedule(n));
+  return classicCache.get(n);
+}
+
+function timedClassicSchedule(n) {
+  const ids = playerIds(n);
+  const start = performance.now();
   const rounds = generateClassicSchedule(ids);
+  return { ids, rounds, elapsed: performance.now() - start };
+}
+
+/** Checks the structural guarantees of a Classic schedule and returns the opponent counts. */
+function checkClassicSchedule(n, { ids, rounds } = cachedClassicSchedule(n)) {
   assertEqual(rounds.length, n - 1, `${n} players: number of rounds`);
   const partners = new Map();
   const opponents = new Map();
@@ -62,8 +84,18 @@ function checkClassicSchedule(n) {
   return { ids, opponents };
 }
 
+/** Asserts that every pair of players meets between min and max times as opponents. */
+function assertOpponentRange({ ids, opponents }, min, max) {
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const count = opponents.get(pairKey(ids[i], ids[j])) || 0;
+      assert(count >= min && count <= max, `${ids[i]} vs ${ids[j]} meet ${count} times (expected ${min} to ${max})`);
+    }
+  }
+}
+
 describe('schedule.js: Team Americano', () => {
-  for (const n of [2, 4, 6, 8]) {
+  for (const n of TEAM_SIZES) {
     test(`${n} teams: every team plays every other team exactly once`, () => checkTeamSchedule(n));
   }
 
@@ -75,37 +107,47 @@ describe('schedule.js: Team Americano', () => {
 });
 
 describe('schedule.js: Classic Americano', () => {
-  for (const n of [4, 8, 12, 16]) {
+  for (const n of CLASSIC_SIZES) {
     test(`${n} players: everyone partners everyone else exactly once`, () => { checkClassicSchedule(n); });
   }
 
   test('4 players: everyone faces every other player exactly twice', () => {
-    const { ids, opponents } = checkClassicSchedule(4);
-    for (let i = 0; i < 4; i++) {
-      for (let j = i + 1; j < 4; j++) assertEqual(opponents.get(pairKey(ids[i], ids[j])), 2);
+    assertOpponentRange(checkClassicSchedule(4), 2, 2);
+  });
+
+  test('8 players: everyone faces every other player exactly twice (5 runs)', () => {
+    for (let run = 0; run < 5; run++) {
+      assertOpponentRange(checkClassicSchedule(8, timedClassicSchedule(8)), 2, 2);
     }
   });
 
-  test('8 players: opponents are spread evenly (every pair meets 1 to 3 times)', () => {
-    const { ids, opponents } = checkClassicSchedule(8);
-    for (let i = 0; i < 8; i++) {
-      for (let j = i + 1; j < 8; j++) {
-        const count = opponents.get(pairKey(ids[i], ids[j])) || 0;
-        assert(count >= 1 && count <= 3, `${ids[i]} vs ${ids[j]} meet ${count} times`);
-      }
-    }
+  test('12 players: opponents are spread evenly (every pair meets 1 to 3 times)', () => {
+    assertOpponentRange(checkClassicSchedule(12), 1, 3);
   });
 
-  test('16 players: schedule is generated within about a second', () => {
-    const start = performance.now();
-    generateClassicSchedule(Array.from({ length: 16 }, (_, i) => `p${i}`));
-    const elapsed = performance.now() - start;
-    assert(elapsed < 1000, `took ${Math.round(elapsed)} ms`);
+  for (const n of [16, 32]) {
+    test(`${n} players: schedule is generated within the time budget`, () => {
+      const { elapsed } = cachedClassicSchedule(n);
+      assert(elapsed < TIME_BUDGET_MS + TIME_MARGIN_MS, `took ${Math.round(elapsed)} ms, budget ${TIME_BUDGET_MS} ms`);
+    });
+  }
+
+  test('does not modify the input list', () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    generateClassicSchedule(ids);
+    assertEqual(ids, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
   });
 
   test('uses the given player ids', () => {
     const ids = ['x1', 'x2', 'x3', 'x4'];
     const used = new Set(generateClassicSchedule(ids).flat().flatMap((m) => [...m.side1, ...m.side2]));
     assertEqual(sorted([...used]), ids);
+  });
+
+  test('two calls with the same players give different schedules', () => {
+    const ids = playerIds(8);
+    const first = JSON.stringify(generateClassicSchedule(ids));
+    const second = JSON.stringify(generateClassicSchedule(ids));
+    assert(first !== second, 'both schedules are identical');
   });
 });

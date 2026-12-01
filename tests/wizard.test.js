@@ -98,7 +98,7 @@ describe('UI: wizard step 2 (players and teams)', () => {
     renderWizard(app);
     assertEqual(text($('.empty-inline')), 'No players added yet.');
     assert(nextButton().disabled, 'Next is disabled');
-    assertEqual(text($('.hint')), 'The player count has to be divisible by 4 and at least 4. Currently: 0');
+    assertEqual(text($('.hint')), 'The player count has to be a multiple of 4 between 4 and 32. Currently: 0');
   });
 
   test('adds players with the button and with Enter', () => {
@@ -146,6 +146,24 @@ describe('UI: wizard step 2 (players and teams)', () => {
     assert(nextButton().disabled, '6 players: disabled');
     addPlayers('G', 'H');
     assert(!nextButton().disabled, '8 players: enabled');
+  });
+
+  test('allows at most 32 players', () => {
+    const names = Array.from({ length: 32 }, (_, i) => `Player ${i + 1}`);
+    saveDraft(wizardDraft({ step: 2, names }));
+    renderWizard(app);
+    assert(!nextButton().disabled, '32 players: enabled');
+    addPlayers('One too many');
+    assertEqual(text($('.field-error')), 'A tournament can have at most 32 players.');
+    assertEqual(loadDraft().players.length, 32, 'the 33rd player is not added');
+  });
+
+  test('Next is disabled for a saved draft with more than 32 players', () => {
+    const names = Array.from({ length: 36 }, (_, i) => `Player ${i + 1}`);
+    saveDraft(wizardDraft({ step: 2, names }));
+    renderWizard(app);
+    assert(nextButton().disabled, '36 players: disabled');
+    assertEqual(text($('.hint')), 'The player count has to be a multiple of 4 between 4 and 32. Currently: 36');
   });
 
   test('removes a player', () => {
