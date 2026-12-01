@@ -76,6 +76,48 @@ export function titleBar({ title, left = null, right = [] }) {
 }
 
 /**
+ * Opens a modal popup with the app logo and a spinning ball. Returns a function that closes it.
+ * The ball is a separate HTML layer rotated by a CSS transform animation, so the browser can keep
+ * it spinning on the compositor while a calculation blocks the main thread.
+ */
+export function showLoading(label) {
+  const dialog = h('dialog', { class: 'dialog loading-dialog', 'aria-label': label, onCancel: (e) => e.preventDefault() },
+    h('div', { class: 'loading-logo', 'aria-hidden': 'true' },
+      h('div', {
+        class: 'loading-hexagon',
+        html: '<svg viewBox="0 0 64 64"><polygon points="32,7 53.65,19.5 53.65,44.5 32,57 10.35,44.5 10.35,19.5" fill="#0f2557" stroke="#0f2557" stroke-width="12" stroke-linejoin="round"/></svg>',
+      }),
+      h('div', {
+        class: 'loading-ball',
+        html: `<svg viewBox="12 12 40 40">
+          <defs><clipPath id="loading-ball-clip"><circle cx="32" cy="32" r="20"/></clipPath></defs>
+          <g clip-path="url(#loading-ball-clip)">
+            <circle cx="32" cy="32" r="20" fill="#bfdc3e"/>
+            <circle cx="28.5" cy="28.5" r="20" fill="#f6f04a"/>
+            <g transform="rotate(-30 32 32)" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round">
+              <path d="M14.2 9.8C26.45 20.9 26.45 43.1 14.2 54.2"/>
+              <path d="M49.8 9.8C37.55 20.9 37.55 43.1 49.8 54.2"/>
+            </g>
+          </g>
+        </svg>`,
+      }),
+    ),
+    h('p', { class: 'loading-label' }, label),
+  );
+  document.body.append(dialog);
+  dialog.showModal();
+  return () => {
+    dialog.close();
+    dialog.remove();
+  };
+}
+
+/** Resolves after the browser has painted the current state of the page. */
+export function afterPaint() {
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
+/**
  * Group of mutually exclusive options. `options` is a list of { value, label }.
  */
 export function radioGroup({ name, legend, options, value, onChange }) {

@@ -391,7 +391,21 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     assertEqual($$('.choice-card').length, 2);
   });
 
-  test('creating a Classic tournament saves it and clears the draft', () => {
+  test('creating a tournament shows the loading popup until it is saved', async () => {
+    saveDraft(wizardDraft({ step: 4, names: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] }));
+    renderWizard(app);
+    click(nextButton());
+    const popup = document.querySelector('.loading-dialog');
+    assert(popup && popup.open, 'loading popup open');
+    assert(popup.querySelector('.loading-ball'), 'spinning ball shown');
+    assertEqual(text(popup.querySelector('.loading-label')), 'Creating tournament…');
+    assertEqual(loadTournaments().length, 0);
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
+    assertEqual(loadTournaments().length, 1);
+    assertEqual(document.querySelector('.loading-dialog'), null);
+  });
+
+  test('creating a Classic tournament saves it and clears the draft', async () => {
     const playerNames = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
     saveDraft(wizardDraft({
       step: 4, names: playerNames, title: '  Club Night  ', rankMode: 'wins', tieBreak: 'wins',
@@ -399,6 +413,7 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     }));
     renderWizard(app);
     click(nextButton());
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
     const list = loadTournaments();
     assertEqual(list.length, 1);
     const t = list[0];
@@ -416,13 +431,14 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     assertEqual(location.hash, '#/');
   });
 
-  test('creating a Team tournament uses the team players in every match', () => {
+  test('creating a Team tournament uses the team players in every match', async () => {
     saveDraft(wizardDraft({
       step: 4, format: 'team', names: TEAM_PLAYER_NAMES, teams: assignedTeams(), title: 'Team Cup',
       points: { mode: 'wtl', perRound: '32', win: '3', tie: '1', loss: '0' },
     }));
     renderWizard(app);
     click(nextButton());
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
     const [t] = loadTournaments();
     assertEqual(t.format, 'team');
     assertEqual(t.points, { mode: 'wtl', win: 3, tie: 1, loss: 0 });
@@ -476,19 +492,21 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     assertEqual(loadDraft().roundLimit, null);
   });
 
-  test('creating a Classic tournament with a round limit generates that many rounds', () => {
+  test('creating a Classic tournament with a round limit generates that many rounds', async () => {
     saveDraft(wizardDraft({ step: 4, names: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], roundLimit: '5' }));
     renderWizard(app);
     click(nextButton());
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
     const [t] = loadTournaments();
     assertEqual(t.rounds.length, 5);
     assert(t.rounds.every((r) => r.length === 2), '2 matches per round');
   });
 
-  test('creating a Team tournament with a round limit generates that many rounds', () => {
+  test('creating a Team tournament with a round limit generates that many rounds', async () => {
     saveDraft(wizardDraft({ step: 4, format: 'team', names: TEAM_PLAYER_NAMES, teams: assignedTeams(), roundLimit: '2' }));
     renderWizard(app);
     click(nextButton());
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
     const [t] = loadTournaments();
     assertEqual(t.rounds.length, 2);
   });
@@ -497,6 +515,7 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     saveDraft(wizardDraft({ step: 4, names: ['A', 'B', 'C'] }));
     renderWizard(app);
     click(nextButton());
+    assertEqual(document.querySelector('.loading-dialog'), null);
     assertEqual(loadTournaments(), []);
     assert(loadDraft() !== null, 'draft kept');
   });

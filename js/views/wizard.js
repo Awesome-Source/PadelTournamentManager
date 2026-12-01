@@ -1,6 +1,6 @@
 import { loadDraft, saveDraft, clearDraft, saveTournament, uid } from '../storage.js';
 import { currentLanguage, tr } from '../i18n.js';
-import { h, icon, iconButton, titleBar, confirmDialog, navigate, radioGroup } from '../ui.js';
+import { h, icon, iconButton, titleBar, confirmDialog, navigate, radioGroup, showLoading, afterPaint } from '../ui.js';
 import { generateClassicSchedule, generateTeamSchedule, maxRounds } from '../schedule.js';
 
 export const MAX_PLAYERS = 32;
@@ -520,8 +520,26 @@ export function renderWizard(root) {
     updateState();
   }
 
-  function create() {
+  let creating = false;
+
+  async function create() {
+    if (creating) return;
     if (!draft.title.trim() || !playersValid() || !teamsValid() || pointsErrors().length || roundErrors().length) return;
+    creating = true;
+    const hideLoading = showLoading(tr('wizard.creating'));
+    try {
+      // Let the popup paint before the schedule calculation blocks the page.
+      await afterPaint();
+      buildAndSave();
+    } finally {
+      hideLoading();
+      creating = false;
+    }
+    clearDraft();
+    navigate('#/');
+  }
+
+  function buildAndSave() {
     const count = roundCount();
 
     const p = draft.points;
@@ -565,8 +583,6 @@ export function renderWizard(root) {
       tieBreak: draft.tieBreak,
       rounds,
     });
-    clearDraft();
-    navigate('#/');
   }
 
   renderStep();
