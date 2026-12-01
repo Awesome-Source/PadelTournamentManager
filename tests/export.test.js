@@ -47,6 +47,12 @@ describe('export.js: CSV and text export', () => {
     assertEqual(sorted(cells), sorted(["'=1+1", "'+49", "'-x", "'@me"]));
   });
 
+  test('a name starting with a tab is forced to text', () => {
+    const lines = csvLines(leaderboardCsv(classicTournament({ names: ['\tTab', 'Bob', 'Cara', 'Dan'] })));
+    const cells = lines.slice(1).map((line) => line.split(';')[1]);
+    assert(cells.includes("'\tTab"), `Expected the name to be prefixed with ', got: ${JSON.stringify(cells)}`);
+  });
+
   test('quotes and commas are escaped', () => {
     const lines = csvLines(leaderboardCsv(classicTournament({ names: ['Say "hi"', 'Doe, Jane', 'Bob', 'Cara'] })));
     const body = lines.slice(1).join('\n');

@@ -22,7 +22,7 @@ function shuffle(items) {
  * Round-robin circle method: for an even number of items returns items.length - 1 rounds,
  * each containing items.length / 2 pairs. Every pair of items occurs exactly once.
  */
-function circleRounds(items) {
+export function circleRounds(items) {
   const n = items.length;
   const fixed = items[0];
   const rest = items.slice(1);
@@ -46,19 +46,25 @@ const STARTER_STEPS_PER_ATTEMPT = 5000;
  * ±1..±(m-1)/2 occurs exactly once. Returns the pairs as [a, b].
  * The randomized backtracking search is restarted when it takes too many steps; if every
  * attempt fails, the patterned starter {i, m-i} (the circle method) is returned.
+ * `attempts` and `steps` default to the production limits; tests lower them to force the fallback.
  */
-function randomStarter(m) {
-  for (let attempt = 0; attempt < STARTER_ATTEMPTS; attempt++) {
-    const pairs = searchStarter(m, STARTER_STEPS_PER_ATTEMPT);
+export function randomStarter(m, attempts = STARTER_ATTEMPTS, steps = STARTER_STEPS_PER_ATTEMPT) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const pairs = searchStarter(m, steps);
     if (pairs) return pairs;
   }
+  return patternedStarter(m);
+}
+
+/** The patterned starter {i, m-i} of Z_m (m odd), which corresponds to the circle method. */
+export function patternedStarter(m) {
   const pairs = [];
   for (let i = 1; i <= (m - 1) / 2; i++) pairs.push([i, m - i]);
   return pairs;
 }
 
 /** One randomized backtracking attempt; returns null when the step limit is reached. */
-function searchStarter(m, maxSteps) {
+export function searchStarter(m, maxSteps) {
   const partner = new Array(m).fill(-1);
   const usedDiff = new Array((m + 1) / 2).fill(false);
   let steps = 0;
@@ -96,7 +102,7 @@ function searchStarter(m, maxSteps) {
  * up to relabelling), different starters yield structurally different schedules, so the
  * opponent optimizer gets genuinely different partner structures to work with.
  */
-function starterRounds(items) {
+export function starterRounds(items) {
   const m = items.length - 1;
   const fixed = items[m];
   const starter = randomStarter(m);
@@ -164,7 +170,7 @@ export function generateClassicSchedule(playerIds, roundCount = playerIds.length
  * so a cost of 0 means the arrangement is optimal. Mutates `rounds` into the best
  * arrangement found and returns its cost.
  */
-function optimizeOpponents(rounds, n, deadline) {
+export function optimizeOpponents(rounds, n, deadline) {
   const pairsPerRound = rounds[0].length;
   const counts = Array.from({ length: n }, () => new Array(n).fill(0));
 

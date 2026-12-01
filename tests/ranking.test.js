@@ -108,6 +108,18 @@ describe('ranking.js: computeLeaderboard', () => {
     assertEqual(rows.map((r) => r.diff), [6, 0, -1, -5]);
   });
 
+  test('a tie break equal to the rank mode falls through to the remaining metrics', () => {
+    // Wolves and Xenon both have 1 win (Wolves more points); Yetis and Zebras both 0 wins and 20 points (Yetis better diff).
+    const rows = computeLeaderboard(rankingTournament({ rankMode: 'wins', tieBreak: 'wins' }));
+    assertEqual(names(rows), ['Wolves', 'Xenon', 'Yetis', 'Zebras']);
+    assertEqual(rows.map((r) => r.rank), [1, 2, 3, 4]);
+  });
+
+  test('an unknown rank mode falls back to won points', () => {
+    const rows = computeLeaderboard(rankingTournament({ rankMode: 'bogus', tieBreak: 'diff' }));
+    assertEqual(names(rows), ['Wolves', 'Yetis', 'Zebras', 'Xenon']);
+  });
+
   test('team rows carry the member names', () => {
     const rows = computeLeaderboard(teamTournament());
     assertEqual(rows.find((r) => r.name === 'Aces').members, ['Anna', 'Ben']);

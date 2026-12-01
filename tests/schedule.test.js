@@ -1,36 +1,24 @@
 // Logic tests: js/schedule.js
-import { describe, test, assert, assertEqual, sorted } from './utils.js';
-import { generateClassicSchedule, generateTeamSchedule, maxRounds, TIME_BUDGET_MS } from '../js/schedule.js';
+import { describe, test, assert, assertEqual, sorted, useSeed, expireTimeBudget } from './utils.js';
+import {
+  pairKey, checkClassicRounds, checkTeamRounds, assertPartnersExactlyOnce, assertPartnersAtMostOnce,
+  assertOpponentRange, opponentExcess,
+} from './scheduleAssertions.js';
+import {
+  generateClassicSchedule, generateTeamSchedule, maxRounds, TIME_BUDGET_MS,
+  circleRounds, starterRounds, randomStarter, patternedStarter, searchStarter, optimizeOpponents,
+} from '../js/schedule.js';
 
-const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const playerIds = (n) => Array.from({ length: n }, (_, i) => `p${i + 1}`);
+const teamIds = (n) => Array.from({ length: n }, (_, i) => `t${i + 1}`);
+const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const numeric = (list) => list.slice().sort((a, b) => a - b);
 
 // The tournament sizes the wizard allows go up to 32 players (16 teams).
 const CLASSIC_SIZES = [4, 8, 12, 16, 20, 24, 28, 32];
 const TEAM_SIZES = [2, 4, 6, 8, 10, 12, 14, 16];
 // Allowed overrun on top of the time budget (the last iteration batch, building the result).
 const TIME_MARGIN_MS = 500;
-
-function checkTeamSchedule(n) {
-  const ids = Array.from({ length: n }, (_, i) => `t${i + 1}`);
-  const rounds = generateTeamSchedule(ids);
-  assertEqual(rounds.length, n - 1, `${n} teams: number of rounds`);
-  const meetings = new Map();
-  for (const round of rounds) {
-    assertEqual(round.length, n / 2, `${n} teams: matches per round`);
-    assertEqual(sorted(round.flatMap((m) => [m.team1Id, m.team2Id])), sorted(ids), `${n} teams: every team plays once per round`);
-    for (const m of round) {
-      assert(m.team1Id !== m.team2Id, 'a team never plays itself');
-      const key = pairKey(m.team1Id, m.team2Id);
-      meetings.set(key, (meetings.get(key) || 0) + 1);
-    }
-  }
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      assertEqual(meetings.get(pairKey(ids[i], ids[j])), 1, `${ids[i]} meets ${ids[j]} exactly once`);
-    }
-  }
-}
 
 /**
  * Classic schedules can use the full time budget, so each size is generated once and
@@ -49,81 +37,92 @@ function timedClassicSchedule(n) {
   return { ids, rounds, elapsed: performance.now() - start };
 }
 
-/** Checks the structural guarantees of a Classic schedule and returns the opponent counts. */
-function checkClassicSchedule(n, { ids, rounds } = cachedClassicSchedule(n)) {
-  assertEqual(rounds.length, n - 1, `${n} players: number of rounds`);
-  const partners = new Map();
-  const opponents = new Map();
-  const slots = new Map(ids.map((id) => [id, 0]));
-  for (const round of rounds) {
-    assertEqual(round.length, n / 4, `${n} players: matches per round`);
-    assertEqual(sorted(round.flatMap((m) => [...m.side1, ...m.side2])), sorted(ids), `${n} players: everyone plays once per round`);
-    for (const m of round) {
-      assertEqual(m.side1.length, 2, 'two players per side');
-      assertEqual(m.side2.length, 2, 'two players per side');
-      for (const side of [m.side1, m.side2]) {
-        const key = pairKey(side[0], side[1]);
-        partners.set(key, (partners.get(key) || 0) + 1);
-      }
-      for (const a of m.side1) {
-        for (const b of m.side2) {
-          const key = pairKey(a, b);
-          opponents.set(key, (opponents.get(key) || 0) + 1);
-          slots.set(a, slots.get(a) + 1);
-          slots.set(b, slots.get(b) + 1);
-        }
-      }
-    }
-  }
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      assertEqual(partners.get(pairKey(ids[i], ids[j])), 1, `${ids[i]} partners ${ids[j]} exactly once`);
-    }
-  }
-  for (const [id, count] of slots) assertEqual(count, 2 * (n - 1), `${id} has 2(n-1) opponent slots`);
+/** Checks the guarantees of a complete Classic schedule and returns the opponent counts. */
+function checkCompleteClassic(n, { ids, rounds } = cachedClassicSchedule(n), context = `${n} players`) {
+  const { partners, opponents } = checkClassicRounds(ids, rounds, n - 1, context);
+  assertPartnersExactlyOnce(ids, partners, context);
   return { ids, opponents };
-}
-
-/** Asserts that every pair of players meets between min and max times as opponents. */
-function assertOpponentRange({ ids, opponents }, min, max) {
-  for (let i = 0; i < ids.length; i++) {
-    for (let j = i + 1; j < ids.length; j++) {
-      const count = opponents.get(pairKey(ids[i], ids[j])) || 0;
-      assert(count >= min && count <= max, `${ids[i]} vs ${ids[j]} meet ${count} times (expected ${min} to ${max})`);
-    }
-  }
 }
 
 describe('schedule.js: Team Americano', () => {
   for (const n of TEAM_SIZES) {
-    test(`${n} teams: every team plays every other team exactly once`, () => checkTeamSchedule(n));
+    test(`${n} teams: every team plays every other team exactly once`, () => {
+      const ids = teamIds(n);
+      checkTeamRounds(ids, generateTeamSchedule(ids), n - 1, true, `${n} teams`);
+    });
   }
+
+  test('every size and every number of rounds: pairings at most once, everyone plays every round (3 runs each)', () => {
+    for (const n of TEAM_SIZES) {
+      const ids = teamIds(n);
+      for (let roundCount = 1; roundCount <= n - 1; roundCount++) {
+        for (let run = 0; run < 3; run++) {
+          const seed = n * 1000 + roundCount * 10 + run;
+          useSeed(seed);
+          checkTeamRounds(ids, generateTeamSchedule(ids, roundCount), roundCount, roundCount === n - 1,
+            `${n} teams, ${roundCount} rounds, seed ${seed}`);
+        }
+      }
+    }
+  });
 
   test('does not modify the input list', () => {
     const ids = ['a', 'b', 'c', 'd'];
     generateTeamSchedule(ids);
     assertEqual(ids, ['a', 'b', 'c', 'd']);
   });
+
+  test('two calls with the same teams give different schedules', () => {
+    const ids = teamIds(8);
+    const first = JSON.stringify(generateTeamSchedule(ids));
+    const second = JSON.stringify(generateTeamSchedule(ids));
+    assert(first !== second, 'both schedules are identical');
+  });
 });
 
 describe('schedule.js: Classic Americano', () => {
   for (const n of CLASSIC_SIZES) {
-    test(`${n} players: everyone partners everyone else exactly once`, () => { checkClassicSchedule(n); });
+    test(`${n} players: everyone partners everyone else exactly once`, () => { checkCompleteClassic(n); });
   }
 
+  test('every size, 10 runs each without optimization time: everyone partners everyone else exactly once', () => {
+    expireTimeBudget();
+    for (const n of CLASSIC_SIZES) {
+      const ids = playerIds(n);
+      for (let run = 0; run < 10; run++) {
+        const seed = n * 100 + run;
+        useSeed(seed);
+        checkCompleteClassic(n, { ids, rounds: generateClassicSchedule(ids) }, `${n} players, seed ${seed}`);
+      }
+    }
+  });
+
   test('4 players: everyone faces every other player exactly twice', () => {
-    assertOpponentRange(checkClassicSchedule(4), 2, 2);
+    const { ids, opponents } = checkCompleteClassic(4);
+    assertOpponentRange(ids, opponents, 2, 2);
   });
 
   test('8 players: everyone faces every other player exactly twice (5 runs)', () => {
     for (let run = 0; run < 5; run++) {
-      assertOpponentRange(checkClassicSchedule(8, timedClassicSchedule(8)), 2, 2);
+      const { ids, opponents } = checkCompleteClassic(8, timedClassicSchedule(8), `8 players, run ${run + 1}`);
+      assertOpponentRange(ids, opponents, 2, 2, `run ${run + 1}`);
     }
   });
 
   test('12 players: opponents are spread evenly (every pair meets 1 to 3 times)', () => {
-    assertOpponentRange(checkClassicSchedule(12), 1, 3);
+    const { ids, opponents } = checkCompleteClassic(12);
+    assertOpponentRange(ids, opponents, 1, 3);
   });
+
+  // In a complete schedule the ideal is that every pair faces each other exactly twice.
+  // Calibrate: if a size fails here, the optimizer does not get close to that ideal within the
+  // time budget. Either loosen the range for that size (e.g. 0 to 4) or improve the optimizer.
+  for (const n of [16, 20, 24, 28, 32]) {
+    test(`${n} players: opponents are spread evenly (every pair meets 1 to 3 times)`, () => {
+      const { ids, opponents } = checkCompleteClassic(n);
+      assertOpponentRange(ids, opponents, 1, 3);
+    });
+  }
 
   for (const n of [16, 32]) {
     test(`${n} players: schedule is generated within the time budget`, () => {
@@ -131,6 +130,15 @@ describe('schedule.js: Classic Americano', () => {
       assert(elapsed < TIME_BUDGET_MS + TIME_MARGIN_MS, `took ${Math.round(elapsed)} ms, budget ${TIME_BUDGET_MS} ms`);
     });
   }
+
+  test('4 players: returns at once, because every arrangement is already optimal', () => {
+    for (const roundCount of [3, 2, 1]) {
+      const start = performance.now();
+      generateClassicSchedule(playerIds(4), roundCount);
+      const elapsed = performance.now() - start;
+      assert(elapsed < 100, `${roundCount} rounds took ${Math.round(elapsed)} ms`);
+    }
+  });
 
   test('does not modify the input list', () => {
     const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -152,53 +160,207 @@ describe('schedule.js: Classic Americano', () => {
   });
 });
 
-/** Checks a schedule limited to fewer rounds: count, everyone plays each round, no repeated pairings. */
-function checkLimitedSchedule(rounds, ids, roundCount, pairsOfMatch) {
-  assertEqual(rounds.length, roundCount, 'number of rounds');
-  const seen = new Map();
-  for (const round of rounds) {
-    assertEqual(sorted(round.flatMap((m) => pairsOfMatch(m).flat())), sorted(ids), 'everyone plays once per round');
-    for (const [a, b] of round.flatMap(pairsOfMatch)) {
-      const key = pairKey(a, b);
-      seen.set(key, (seen.get(key) || 0) + 1);
-    }
-  }
-  for (const [key, count] of seen) assertEqual(count, 1, `${key} occurs only once`);
-}
+// Calibrate: the worst accepted opponentExcess for 12 players and 8 rounds. The ideal (excess 0) is
+// that every pair meets once or twice. Set this to the worst value observed over several runs plus a margin.
+const LIMITED_12_8_MAX_EXCESS = 16;
 
 describe('schedule.js: limited number of rounds', () => {
   test('maxRounds gives the size of the complete schedule', () => {
     assertEqual(maxRounds('classic', 12), 11);
     assertEqual(maxRounds('classic', 4), 3);
+    assertEqual(maxRounds('classic', 32), 31);
     assertEqual(maxRounds('team', 12), 5);
     assertEqual(maxRounds('team', 8), 3);
+    assertEqual(maxRounds('team', 4), 1);
+    assertEqual(maxRounds('team', 32), 15);
   });
 
   for (const [n, roundCount] of [[12, 8], [8, 1], [16, 5]]) {
     test(`${n} players, ${roundCount} rounds: partners are unique and everyone plays every round`, () => {
       const ids = playerIds(n);
-      const rounds = generateClassicSchedule(ids, roundCount);
-      checkLimitedSchedule(rounds, ids, roundCount, (m) => [m.side1, m.side2]);
-      for (const round of rounds) assertEqual(round.length, n / 4, 'matches per round');
+      const { partners } = checkClassicRounds(ids, generateClassicSchedule(ids, roundCount), roundCount);
+      assertPartnersAtMostOnce(partners);
     });
   }
 
-  test('12 players, 8 rounds: opponents are spread evenly (every pair meets 0 to 3 times)', () => {
-    const ids = playerIds(12);
-    const opponents = new Map();
-    for (const m of generateClassicSchedule(ids, 8).flat()) {
-      for (const a of m.side1) {
-        for (const b of m.side2) opponents.set(pairKey(a, b), (opponents.get(pairKey(a, b)) || 0) + 1);
+  test('every size, several round limits, 5 runs each without optimization time: partners are unique', () => {
+    expireTimeBudget();
+    for (const n of CLASSIC_SIZES) {
+      const ids = playerIds(n);
+      const max = n - 1;
+      for (const roundCount of new Set([1, Math.floor(max / 2), max - 1])) {
+        for (let run = 0; run < 5; run++) {
+          const seed = n * 1000 + roundCount * 10 + run;
+          useSeed(seed);
+          const context = `${n} players, ${roundCount} rounds, seed ${seed}`;
+          const { partners } = checkClassicRounds(ids, generateClassicSchedule(ids, roundCount), roundCount, context);
+          assertPartnersAtMostOnce(partners, context);
+        }
       }
     }
-    for (const count of opponents.values()) assert(count <= 3, `a pair meets ${count} times`);
   });
 
-  for (const [n, roundCount] of [[8, 4], [16, 7], [4, 1]]) {
-    test(`${n} teams, ${roundCount} rounds: every pairing at most once and every team plays every round`, () => {
-      const ids = Array.from({ length: n }, (_, i) => `t${i + 1}`);
-      const rounds = generateTeamSchedule(ids, roundCount);
-      checkLimitedSchedule(rounds, ids, roundCount, (m) => [[m.team1Id, m.team2Id]]);
-    });
+  test('12 players, 8 rounds: opponents are spread evenly (every pair meets at most 3 times)', () => {
+    const ids = playerIds(12);
+    const { partners, opponents } = checkClassicRounds(ids, generateClassicSchedule(ids, 8), 8);
+    assertPartnersAtMostOnce(partners);
+    assertOpponentRange(ids, opponents, 0, 3);
+    const excess = opponentExcess(ids, opponents, 8);
+    assert(excess <= LIMITED_12_8_MAX_EXCESS, `opponent excess ${excess} (accepted: ${LIMITED_12_8_MAX_EXCESS})`);
+  });
+});
+
+// ---------- Internals ----------
+
+const STARTER_MODULI = CLASSIC_SIZES.map((n) => n - 1);
+
+/** A starter of Z_m pairs 1..m-1, and every difference ±1..±(m-1)/2 occurs exactly once. */
+function checkStarter(m, pairs, context) {
+  assertEqual(pairs.length, (m - 1) / 2, `${context}: number of pairs`);
+  assertEqual(numeric(pairs.flat()), range(1, m - 1), `${context}: every element 1..${m - 1} exactly once`);
+  const diffs = pairs.map(([a, b]) => {
+    const d = Math.abs(a - b) % m;
+    return Math.min(d, m - d);
+  });
+  assertEqual(numeric(diffs), range(1, (m - 1) / 2), `${context}: every difference exactly once`);
+}
+
+/** n - 1 rounds, each a perfect matching of the items, every pair exactly once. */
+function checkRoundRobin(items, rounds, context) {
+  const n = items.length;
+  assertEqual(rounds.length, n - 1, `${context}: number of rounds`);
+  const seen = new Map();
+  for (const round of rounds) {
+    assertEqual(round.length, n / 2, `${context}: pairs per round`);
+    assertEqual(sorted(round.flat()), sorted(items), `${context}: every item once per round`);
+    for (const [a, b] of round) seen.set(pairKey(a, b), (seen.get(pairKey(a, b)) || 0) + 1);
   }
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      assertEqual(seen.get(pairKey(items[i], items[j])), 1, `${context}: ${items[i]} and ${items[j]} paired exactly once`);
+    }
+  }
+}
+
+const indices = (n) => range(0, n - 1);
+
+function shuffled(list) {
+  const copy = list.slice();
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/** A random arrangement as optimizeOpponents expects it: rounds of partner pairs, pairs 2k and 2k+1 form match k. */
+function randomArrangement(n, roundCount) {
+  return shuffled(starterRounds(shuffled(indices(n)))).slice(0, roundCount).map(shuffled);
+}
+
+/** Opponent excess of an arrangement, recomputed from scratch (also checks its structure). */
+function arrangementCost(n, rounds) {
+  const matches = rounds.map((round) => {
+    const list = [];
+    for (let k = 0; k < round.length; k += 2) list.push({ side1: round[k], side2: round[k + 1] });
+    return list;
+  });
+  const { opponents } = checkClassicRounds(indices(n), matches, rounds.length, 'arrangement');
+  return opponentExcess(indices(n), opponents, rounds.length);
+}
+
+const partnerSets = (rounds) => rounds.map((round) => sorted(round.map(([a, b]) => pairKey(a, b))));
+const copyRounds = (rounds) => rounds.map((round) => round.map((pair) => pair.slice()));
+
+describe('schedule.js: internals', () => {
+  test('randomStarter gives a valid starter for every tournament size (20 runs each)', () => {
+    for (const m of STARTER_MODULI) {
+      for (let run = 0; run < 20; run++) {
+        const seed = m * 100 + run;
+        useSeed(seed);
+        checkStarter(m, randomStarter(m), `m = ${m}, seed ${seed}`);
+      }
+    }
+  });
+
+  test('patternedStarter gives a valid starter for every tournament size', () => {
+    for (const m of STARTER_MODULI) checkStarter(m, patternedStarter(m), `m = ${m}`);
+  });
+
+  test('searchStarter gives up when the step limit is reached', () => {
+    for (const m of STARTER_MODULI) assertEqual(searchStarter(m, 0), null, `m = ${m}`);
+  });
+
+  test('randomStarter falls back to the patterned starter when every search fails', () => {
+    assertEqual(randomStarter(7, 1, 0), patternedStarter(7));
+    assertEqual(randomStarter(31, 0), patternedStarter(31));
+  });
+
+  test('starterRounds is a complete round robin for every tournament size (5 runs each)', () => {
+    for (const n of CLASSIC_SIZES) {
+      for (let run = 0; run < 5; run++) {
+        const seed = n * 100 + run;
+        useSeed(seed);
+        const items = playerIds(n);
+        checkRoundRobin(items, starterRounds(items), `${n} items, seed ${seed}`);
+        assertEqual(items, playerIds(n), 'input is not modified');
+      }
+    }
+  });
+
+  test('circleRounds is a complete round robin for every team count', () => {
+    for (const n of TEAM_SIZES) {
+      const items = teamIds(n);
+      checkRoundRobin(items, circleRounds(items), `${n} items`);
+      assertEqual(items, teamIds(n), 'input is not modified');
+    }
+  });
+
+  test('optimizeOpponents returns the cost of the arrangement it leaves and keeps every partner pair', () => {
+    for (const n of [8, 12, 16]) {
+      for (const roundCount of [n - 1, Math.floor(n / 2)]) {
+        for (let run = 0; run < 3; run++) {
+          const seed = n * 1000 + roundCount * 10 + run;
+          useSeed(seed);
+          const context = `${n} players, ${roundCount} rounds, seed ${seed}`;
+          const rounds = randomArrangement(n, roundCount);
+          const before = partnerSets(rounds);
+          const initialCost = arrangementCost(n, rounds);
+          const cost = optimizeOpponents(rounds, n, performance.now() + 200);
+          assertEqual(cost, arrangementCost(n, rounds), `${context}: returned cost matches the arrangement`);
+          assert(cost <= initialCost, `${context}: cost ${cost} is not worse than the initial ${initialCost}`);
+          assertEqual(partnerSets(rounds), before, `${context}: partner pairs per round are unchanged`);
+        }
+      }
+    }
+  });
+
+  test('the ideal spread is a lower bound: the cost is never negative', () => {
+    for (const n of [8, 12, 16, 32]) {
+      for (const roundCount of [1, Math.floor(n / 2), n - 1]) {
+        for (let run = 0; run < 20; run++) {
+          const seed = n * 1000 + roundCount * 100 + run;
+          useSeed(seed);
+          const cost = arrangementCost(n, randomArrangement(n, roundCount));
+          assert(cost >= 0, `${n} players, ${roundCount} rounds, seed ${seed}: cost ${cost}`);
+        }
+      }
+    }
+  });
+
+  test('optimizeOpponents leaves the arrangement unchanged when the deadline has passed', () => {
+    useSeed(42);
+    const rounds = randomArrangement(12, 11);
+    const before = copyRounds(rounds);
+    const cost = optimizeOpponents(rounds, 12, performance.now() - 1);
+    assertEqual(rounds, before);
+    assertEqual(cost, arrangementCost(12, before));
+  });
+
+  test('optimizeOpponents returns 0 for 4 players', () => {
+    for (const roundCount of [1, 2, 3]) {
+      useSeed(roundCount);
+      assertEqual(optimizeOpponents(randomArrangement(4, roundCount), 4, performance.now() + 100), 0, `${roundCount} rounds`);
+    }
+  });
 });

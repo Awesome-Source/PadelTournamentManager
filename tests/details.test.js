@@ -220,6 +220,16 @@ describe('UI: details – entering scores', () => {
     assertEqual([stored.score1, stored.score2], [6, 999]);
   });
 
+  test('win / tie / loss: clearing one score keeps the other', () => {
+    openDetails(classicTournament({ points: WTL_310, scores: [[6, 3]] }), 'r1');
+    const [s1, s2] = scoreInputs();
+    typeInto(s1, '');
+    assertEqual(s2.value, '3');
+    const stored = getTournament('tc').rounds[0][0];
+    assertEqual([stored.score1, stored.score2], [null, 3]);
+    assert(!$('.match-card').classList.contains('complete'), 'incomplete with one score');
+  });
+
   test('a scored match is marked complete and the winner highlighted', () => {
     openDetails(classicTournament(), 'r1');
     const card = $('.match-card');

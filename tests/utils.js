@@ -82,6 +82,32 @@ function restoreStubs() {
   while (stubRestorers.length) stubRestorers.pop()();
 }
 
+/** Deterministic PRNG (mulberry32) returning numbers in [0, 1), like Math.random. */
+export function seededRandom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Replaces Math.random with a seeded PRNG for the rest of the test, so failures are reproducible. */
+export function useSeed(seed) {
+  stub(Math, 'random', seededRandom(seed));
+}
+
+/**
+ * Makes every time budget expire immediately: performance.now advances 10 s per call.
+ * Schedule generation then makes a single pass without optimization time.
+ */
+export function expireTimeBudget() {
+  let now = 0;
+  stub(performance, 'now', () => (now += 10000));
+}
+
 // ---------- DOM helpers ----------
 
 export const app = document.getElementById('app');

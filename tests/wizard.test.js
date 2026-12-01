@@ -4,6 +4,9 @@ import {
   click, typeInto, choose, pressKey, waitFor, answerDialog, sorted,
 } from './utils.js';
 import { CLASSIC_NAMES, TEAM_PLAYER_NAMES, wizardDraft, assignedTeams } from './fixtures.js';
+import {
+  checkClassicRounds, checkTeamRounds, assertPartnersExactlyOnce, assertPartnersAtMostOnce,
+} from './scheduleAssertions.js';
 import { loadTournaments, loadDraft, saveDraft } from '../js/storage.js';
 import { renderWizard } from '../js/views/wizard.js';
 
@@ -424,8 +427,10 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     assertEqual(t.points, { mode: 'perRound', perRound: 24 });
     assertEqual([t.rankMode, t.tieBreak], ['wins', 'wins']);
     assert(typeof t.id === 'string' && t.id && typeof t.createdAt === 'number', 'id and createdAt');
-    assertEqual(t.rounds.length, 7);
-    assert(t.rounds.every((r) => r.length === 2), '2 matches per round');
+    const ids = t.players.map((p) => p.id);
+    assertEqual(ids, playerNames.map((_, i) => `p${i + 1}`), 'the draft player ids are kept');
+    const { partners } = checkClassicRounds(ids, t.rounds, 7, 'saved schedule');
+    assertPartnersExactlyOnce(ids, partners, 'saved schedule');
     assert(t.rounds.flat().every((m) => m.id && m.score1 === null && m.score2 === null), 'unplayed matches with ids');
     assertEqual(loadDraft(), null);
     assertEqual(location.hash, '#/');
@@ -443,7 +448,7 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     assertEqual(t.format, 'team');
     assertEqual(t.points, { mode: 'wtl', win: 3, tie: 1, loss: 0 });
     assertEqual(t.teams, assignedTeams());
-    assertEqual(t.rounds.length, 3);
+    checkTeamRounds(assignedTeams().map((tm) => tm.id), t.rounds, 3, true, 'saved schedule');
     const teamById = new Map(t.teams.map((tm) => [tm.id, tm]));
     for (const m of t.rounds.flat()) {
       assertEqual(m.side1, teamById.get(m.team1Id).playerIds);
@@ -465,7 +470,12 @@ describe('UI: wizard step 4 (settings) and creation', () => {
   test('the maximum number of rounds of a Team tournament is teams - 1', () => {
     saveDraft(wizardDraft({ step: 4, format: 'team', names: TEAM_PLAYER_NAMES, teams: assignedTeams() }));
     renderWizard(app);
-    assertEqual($('input[name="round-count"]').value, '3');
+    const input = $('input[name="round-count"]');
+    assertEqual(input.value, '3');
+    assertEqual(input.max, '3');
+    typeInto(input, '4');
+    assertEqual(text($$('.field-error')[1]), 'Number of rounds must be a whole number between 1 and 3.');
+    assert(nextButton().disabled, 'Create disabled for 4 rounds');
   });
 
   test('an invalid number of rounds shows an error and disables Create', () => {
@@ -498,8 +508,9 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     click(nextButton());
     await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
     const [t] = loadTournaments();
-    assertEqual(t.rounds.length, 5);
-    assert(t.rounds.every((r) => r.length === 2), '2 matches per round');
+    const ids = t.players.map((p) => p.id);
+    const { partners } = checkClassicRounds(ids, t.rounds, 5, 'saved schedule');
+    assertPartnersAtMostOnce(partners, 'saved schedule');
   });
 
   test('creating a Team tournament with a round limit generates that many rounds', async () => {
@@ -508,7 +519,7 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     click(nextButton());
     await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
     const [t] = loadTournaments();
-    assertEqual(t.rounds.length, 2);
+    checkTeamRounds(assignedTeams().map((tm) => tm.id), t.rounds, 2, false, 'saved schedule');
   });
 
   test('Create does nothing when the draft is invalid', () => {
