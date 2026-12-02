@@ -9,6 +9,10 @@ import {
 } from './scheduleAssertions.js';
 import { loadTournaments, loadDraft, saveDraft } from '../js/storage.js';
 import { renderWizard } from '../js/views/wizard.js';
+import { TIME_BUDGET_MS } from '../js/schedule.js';
+
+// Creating a tournament can use the whole schedule time budget.
+const CREATE_TIMEOUT_MS = TIME_BUDGET_MS + 2000;
 
 const nextButton = () => $('.wizard-nav .btn:last-child');
 const backButton = () => $('.wizard-nav .btn-secondary');
@@ -403,7 +407,7 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     assert(popup.querySelector('.loading-ball'), 'spinning ball shown');
     assertEqual(text(popup.querySelector('.loading-label')), 'Creating tournament…');
     assertEqual(loadTournaments().length, 0);
-    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', CREATE_TIMEOUT_MS);
     assertEqual(loadTournaments().length, 1);
     assertEqual(document.querySelector('.loading-dialog'), null);
   });
@@ -416,7 +420,7 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     }));
     renderWizard(app);
     click(nextButton());
-    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', CREATE_TIMEOUT_MS);
     const list = loadTournaments();
     assertEqual(list.length, 1);
     const t = list[0];
@@ -443,7 +447,7 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     }));
     renderWizard(app);
     click(nextButton());
-    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', CREATE_TIMEOUT_MS);
     const [t] = loadTournaments();
     assertEqual(t.format, 'team');
     assertEqual(t.points, { mode: 'wtl', win: 3, tie: 1, loss: 0 });
@@ -506,7 +510,7 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     saveDraft(wizardDraft({ step: 4, names: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], roundLimit: '5' }));
     renderWizard(app);
     click(nextButton());
-    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', CREATE_TIMEOUT_MS);
     const [t] = loadTournaments();
     const ids = t.players.map((p) => p.id);
     const { partners } = checkClassicRounds(ids, t.rounds, 5, 'saved schedule');
@@ -517,7 +521,7 @@ describe('UI: wizard step 4 (settings) and creation', () => {
     saveDraft(wizardDraft({ step: 4, format: 'team', names: TEAM_PLAYER_NAMES, teams: assignedTeams(), roundLimit: '2' }));
     renderWizard(app);
     click(nextButton());
-    await waitFor(() => loadDraft() === null, 'the tournament to be created', 5000);
+    await waitFor(() => loadDraft() === null, 'the tournament to be created', CREATE_TIMEOUT_MS);
     const [t] = loadTournaments();
     checkTeamRounds(assignedTeams().map((tm) => tm.id), t.rounds, 2, false, 'saved schedule');
   });

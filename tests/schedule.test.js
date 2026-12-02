@@ -5,8 +5,9 @@ import {
   assertOpponentRange, opponentExcess,
 } from './scheduleAssertions.js';
 import {
-  generateClassicSchedule, generateTeamSchedule, maxRounds, TIME_BUDGET_MS,
+  generateClassicSchedule, generateTeamSchedule, maxRounds, TIME_BUDGET_MS, WHIST_TIME_MS,
   circleRounds, starterRounds, randomStarter, patternedStarter, searchStarter, optimizeOpponents,
+  findWhistRound, searchWhistRound, whistRounds,
 } from '../js/schedule.js';
 
 const playerIds = (n) => Array.from({ length: n }, (_, i) => `p${i + 1}`);
@@ -85,7 +86,8 @@ describe('schedule.js: Classic Americano', () => {
     test(`${n} players: everyone partners everyone else exactly once`, () => { checkCompleteClassic(n); });
   }
 
-  test('every size, 10 runs each without optimization time: everyone partners everyone else exactly once', () => {
+  // Without any time the whist search is skipped, so this covers the starter fallback.
+  test('every size, 10 runs each without time (starter fallback): everyone partners everyone else exactly once', () => {
     expireTimeBudget();
     for (const n of CLASSIC_SIZES) {
       const ids = playerIds(n);
@@ -97,32 +99,30 @@ describe('schedule.js: Classic Americano', () => {
     }
   });
 
-  test('4 players: everyone faces every other player exactly twice', () => {
-    const { ids, opponents } = checkCompleteClassic(4);
-    assertOpponentRange(ids, opponents, 2, 2);
-  });
-
-  test('8 players: everyone faces every other player exactly twice (5 runs)', () => {
-    for (let run = 0; run < 5; run++) {
-      const { ids, opponents } = checkCompleteClassic(8, timedClassicSchedule(8), `8 players, run ${run + 1}`);
-      assertOpponentRange(ids, opponents, 2, 2, `run ${run + 1}`);
-    }
-  });
-
-  test('12 players: opponents are spread evenly (every pair meets 1 to 3 times)', () => {
-    const { ids, opponents } = checkCompleteClassic(12);
-    assertOpponentRange(ids, opponents, 1, 3);
-  });
-
-  // In a complete schedule the ideal is that every pair faces each other exactly twice.
-  // Calibrate: if a size fails here, the optimizer does not get close to that ideal within the
-  // time budget. Either loosen the range for that size (e.g. 0 to 4) or improve the optimizer.
-  for (const n of [16, 20, 24, 28, 32]) {
-    test(`${n} players: opponents are spread evenly (every pair meets 1 to 3 times)`, () => {
+  // A complete schedule is a whist schedule: every pair faces each other exactly twice.
+  for (const n of CLASSIC_SIZES) {
+    test(`${n} players: everyone faces every other player exactly twice`, () => {
       const { ids, opponents } = checkCompleteClassic(n);
-      assertOpponentRange(ids, opponents, 1, 3);
+      assertOpponentRange(ids, opponents, 2, 2);
     });
   }
+
+  test('every size, 5 runs each: everyone faces every other player exactly twice', () => {
+    // Collect every failure, so one failing size does not hide the others.
+    const failures = [];
+    for (const n of CLASSIC_SIZES) {
+      for (let run = 0; run < 5; run++) {
+        const context = `${n} players, run ${run + 1}`;
+        try {
+          const { ids, opponents } = checkCompleteClassic(n, timedClassicSchedule(n), context);
+          assertOpponentRange(ids, opponents, 2, 2, context);
+        } catch (e) {
+          failures.push(e.message);
+        }
+      }
+    }
+    assert(failures.length === 0, failures.join('\n'));
+  });
 
   for (const n of [16, 32]) {
     test(`${n} players: schedule is generated within the time budget`, () => {
@@ -183,7 +183,7 @@ describe('schedule.js: limited number of rounds', () => {
     });
   }
 
-  test('every size, several round limits, 5 runs each without optimization time: partners are unique', () => {
+  test('every size, several round limits, 5 runs each without time (starter fallback): partners are unique', () => {
     expireTimeBudget();
     for (const n of CLASSIC_SIZES) {
       const ids = playerIds(n);
@@ -258,15 +258,42 @@ function randomArrangement(n, roundCount) {
   return shuffled(starterRounds(shuffled(indices(n)))).slice(0, roundCount).map(shuffled);
 }
 
+/** Converts rounds of partner pairs (pairs 2k and 2k+1 form match k) into rounds of matches. */
+const toMatches = (rounds) => rounds.map((round) => {
+  const list = [];
+  for (let k = 0; k < round.length; k += 2) list.push({ side1: round[k], side2: round[k + 1] });
+  return list;
+});
+
 /** Opponent excess of an arrangement, recomputed from scratch (also checks its structure). */
 function arrangementCost(n, rounds) {
-  const matches = rounds.map((round) => {
-    const list = [];
-    for (let k = 0; k < round.length; k += 2) list.push({ side1: round[k], side2: round[k + 1] });
-    return list;
-  });
-  const { opponents } = checkClassicRounds(indices(n), matches, rounds.length, 'arrangement');
+  const { opponents } = checkClassicRounds(indices(n), toMatches(rounds), rounds.length, 'arrangement');
   return opponentExcess(indices(n), opponents, rounds.length);
+}
+
+/**
+ * Checks a whist initial round on Z_m ∪ {∞} (∞ = m): (m+1)/4 tables using every element once,
+ * ∞ partnered with 0 in the first table, every difference once between partners and twice between opponents.
+ */
+function checkWhistRound(m, tables, context) {
+  const half = (m - 1) / 2;
+  const cls = (a, b) => {
+    const d = Math.abs(a - b);
+    return Math.min(d, m - d);
+  };
+  assertEqual(tables.length, (m + 1) / 4, `${context}: number of tables`);
+  assertEqual(numeric(tables.flat(2)), range(0, m), `${context}: every element exactly once`);
+  assertEqual(tables[0][0], [m, 0], `${context}: ∞ partners 0 in the first table`);
+  const partnerDiffs = tables.flat().filter(([a]) => a !== m).map(([a, b]) => cls(a, b));
+  assertEqual(numeric(partnerDiffs), range(1, half), `${context}: every difference once between partners`);
+  const opponentDiffs = [];
+  for (const [p, q] of tables) {
+    for (const a of p) {
+      for (const b of q) if (a !== m && b !== m) opponentDiffs.push(cls(a, b));
+    }
+  }
+  assertEqual(numeric(opponentDiffs), numeric([...range(1, half), ...range(1, half)]),
+    `${context}: every difference twice between opponents`);
 }
 
 const partnerSets = (rounds) => rounds.map((round) => sorted(round.map(([a, b]) => pairKey(a, b))));
@@ -355,6 +382,48 @@ describe('schedule.js: internals', () => {
     const cost = optimizeOpponents(rounds, 12, performance.now() - 1);
     assertEqual(rounds, before);
     assertEqual(cost, arrangementCost(12, before));
+  });
+
+  test('findWhistRound finds a valid whist round for every tournament size (5 runs each)', () => {
+    // Collect every failure, so one slow size does not hide the others.
+    const failures = [];
+    for (const m of STARTER_MODULI) {
+      for (let run = 0; run < 5; run++) {
+        const seed = m * 100 + run;
+        useSeed(seed);
+        const context = `${m + 1} players, seed ${seed}`;
+        const start = performance.now();
+        const tables = findWhistRound(m, start + WHIST_TIME_MS);
+        if (!tables) {
+          failures.push(`${context}: no whist round found within ${WHIST_TIME_MS} ms`);
+          continue;
+        }
+        checkWhistRound(m, tables, context);
+      }
+    }
+    assert(failures.length === 0, failures.join('\n'));
+  });
+
+  test('searchWhistRound gives up when the step limit is reached', () => {
+    for (const m of STARTER_MODULI) assertEqual(searchWhistRound(m, 0), null, `m = ${m}`);
+  });
+
+  test('findWhistRound returns null when the deadline has passed', () => {
+    assertEqual(findWhistRound(31, performance.now() - 1), null);
+  });
+
+  test('whistRounds develops a whist round into a perfect schedule for every tournament size', () => {
+    for (const m of STARTER_MODULI) {
+      useSeed(m);
+      const n = m + 1;
+      const context = `${n} players`;
+      const tables = findWhistRound(m, performance.now() + WHIST_TIME_MS);
+      assert(tables, `${context}: no whist round found within ${WHIST_TIME_MS} ms`);
+      const rounds = whistRounds(m, tables);
+      const { partners, opponents } = checkClassicRounds(indices(n), toMatches(rounds), n - 1, context);
+      assertPartnersExactlyOnce(indices(n), partners, context);
+      assertOpponentRange(indices(n), opponents, 2, 2, context);
+    }
   });
 
   test('optimizeOpponents returns 0 for 4 players', () => {

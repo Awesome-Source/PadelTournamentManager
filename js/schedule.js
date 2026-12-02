@@ -1,4 +1,4 @@
-export const TIME_BUDGET_MS = 3000;
+export const TIME_BUDGET_MS = 5000;
 const ITERATIONS_PER_RESTART = 20000;
 
 /**
@@ -115,6 +115,103 @@ export function starterRounds(items) {
   return rounds;
 }
 
+// Part of the time budget spent searching for a perfect (whist) schedule before falling back
+// to optimizing a starter schedule.
+export const WHIST_TIME_MS = 2000;
+const WHIST_STEPS_PER_ATTEMPT = 100000;
+
+/**
+ * Searches for the initial round of a 1-rotational whist tournament on Z_m ∪ {∞}
+ * (m = players - 1, ∞ represented by m) until one is found or the deadline passes.
+ * Returns null if none was found in time. Developing the round (whistRounds) gives a
+ * complete schedule in which every pair partners exactly once and faces each other exactly twice.
+ */
+export function findWhistRound(m, deadline) {
+  while (performance.now() < deadline) {
+    const tables = searchWhistRound(m, WHIST_STEPS_PER_ATTEMPT);
+    if (tables) return tables;
+  }
+  return null;
+}
+
+/**
+ * One attempt to find the initial round of a whist tournament on Z_m ∪ {∞}; returns null if it fails.
+ * The round is a list of tables [[a, b], [c, d]]: partners a, b against partners c, d. ∞ is
+ * represented by m and is in the first table, partnered with 0.
+ * Every difference ±1..±(m-1)/2 between elements of Z_m must occur exactly once between partners
+ * and exactly twice between opponents; pairings with ∞ carry no difference. Developing such a round
+ * over Z_m then pairs every two players exactly once as partners and exactly twice as opponents
+ * (∞ faces every element twice because its two opponents differ).
+ *
+ * The partners are a random starter, which satisfies the partner condition, plus the pair {∞, 0}.
+ * A backtracking search then pairs these pairs up into tables so that no opponent difference occurs
+ * more than twice (all of them then occur exactly twice). The attempt fails if this starter allows
+ * no such pairing or the step limit is reached.
+ */
+export function searchWhistRound(m, maxSteps) {
+  const half = (m - 1) / 2;
+  const pairs = [[m, 0], ...randomStarter(m)];
+  const matched = new Array(pairs.length).fill(false);
+  const opponentCount = new Array(half + 1).fill(0);
+  const diff = (a, b) => {
+    const d = Math.abs(a - b);
+    return Math.min(d, m - d);
+  };
+  // Only the first pair contains ∞ (and is always the first side of its table).
+  const opponentDiffs = ([a, b], [c, d]) =>
+    (a === m ? [diff(b, c), diff(b, d)] : [diff(a, c), diff(a, d), diff(b, c), diff(b, d)]);
+  const tables = [];
+  let steps = 0;
+
+  const solve = () => {
+    const i = matched.indexOf(false);
+    if (i === -1) return true;
+    matched[i] = true;
+    const candidates = [];
+    for (let j = i + 1; j < pairs.length; j++) if (!matched[j]) candidates.push(j);
+    for (const j of shuffle(candidates)) {
+      if (++steps > maxSteps) break;
+      const diffs = opponentDiffs(pairs[i], pairs[j]);
+      for (const d of diffs) opponentCount[d]++;
+      if (diffs.every((d) => opponentCount[d] <= 2)) {
+        matched[j] = true;
+        tables.push([pairs[i], pairs[j]]);
+        if (solve()) return true;
+        tables.pop();
+        matched[j] = false;
+      }
+      for (const d of diffs) opponentCount[d]--;
+    }
+    matched[i] = false;
+    return false;
+  };
+
+  return solve() ? tables.map(([p, q]) => [p.slice(), q.slice()]) : null;
+}
+
+/**
+ * Develops a whist initial round over Z_m: round r adds r (mod m) to every element except ∞ (m).
+ * Returns m rounds of partner pairs; pairs at positions 2k and 2k+1 form match k.
+ */
+export function whistRounds(m, tables) {
+  const shift = (x, r) => (x === m ? m : (x + r) % m);
+  const rounds = [];
+  for (let r = 0; r < m; r++) {
+    rounds.push(tables.flatMap(([p, q]) => [p.map((x) => shift(x, r)), q.map((x) => shift(x, r))]));
+  }
+  return rounds;
+}
+
+/** Shuffles the matches of a round (pairs 2k and 2k+1), the two sides of each match and the players of each side. */
+function shuffleMatches(pairs) {
+  const flip = (a, b) => (Math.random() < 0.5 ? [a, b] : [b, a]);
+  const matches = [];
+  for (let k = 0; k < pairs.length; k += 2) {
+    matches.push(flip(flip(...pairs[k]), flip(...pairs[k + 1])));
+  }
+  return shuffle(matches).flat();
+}
+
 /**
  * Team Americano: every team plays every other team at most once. With the default
  * roundCount (teams - 1) every team plays every other team exactly once.
@@ -129,20 +226,32 @@ export function generateTeamSchedule(teamIds, roundCount = teamIds.length - 1) {
 /**
  * Classic Americano: every player partners every other player at most once and
  * opponents are spread as evenly as possible. With the default roundCount (players - 1)
- * everyone partners everyone exactly once and ideally faces everyone twice.
+ * everyone partners everyone exactly once and faces everyone exactly twice (a whist schedule),
+ * provided the whist search succeeds in time; otherwise the opponents are optimized.
  * Returns roundCount rounds of matches: [{ side1: [a, b], side2: [c, d] }].
  */
 export function generateClassicSchedule(playerIds, roundCount = playerIds.length - 1) {
   const n = playerIds.length;
   const indices = playerIds.map((_, i) => i);
   const deadline = performance.now() + TIME_BUDGET_MS;
+  const whist = findWhistRound(n - 1, Math.min(deadline, performance.now() + WHIST_TIME_MS));
 
   let best = null;
   let bestCost = Infinity;
   do {
     // A subset of the rounds of a complete schedule keeps every partner pair unique;
     // the opponents are then optimized for exactly the rounds that will be played.
-    const rounds = shuffle(starterRounds(shuffle(indices))).slice(0, roundCount).map(shuffle);
+    // A complete whist schedule is already optimal; a subset of its rounds is a good start,
+    // because no pair meets more than twice. Each restart relabels the players at random.
+    let rounds;
+    if (whist) {
+      const labels = shuffle(indices);
+      rounds = shuffle(whistRounds(n - 1, whist))
+        .slice(0, roundCount)
+        .map((round) => shuffleMatches(round.map((pair) => pair.map((i) => labels[i]))));
+    } else {
+      rounds = shuffle(starterRounds(shuffle(indices))).slice(0, roundCount).map(shuffle);
+    }
     const cost = optimizeOpponents(rounds, n, deadline);
     if (cost < bestCost) {
       bestCost = cost;
